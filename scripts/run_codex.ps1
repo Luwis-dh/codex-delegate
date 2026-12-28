@@ -38,6 +38,9 @@ param(
     [switch]$NoViewer,
 
     [Parameter(Mandatory = $false)]
+    [switch]$NoAutoSync,
+
+    [Parameter(Mandatory = $false)]
     [switch]$SkipGitRepoCheck
 )
 
@@ -96,6 +99,77 @@ function Ensure-ViewerRunning {
         }
     }
     return $false
+}
+
+function Sync-SkillRepo {
+    param([string]$SkillRoot)
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        return
+    }
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $inRepo = & git -C $SkillRoot rev-parse --is-inside-work-tree 2>$null
+        if ($LASTEXITCODE -ne 0 -or (($inRepo -join "").Trim() -ne "true")) {
+            return
+        }
+        $upstream = (& git -C $SkillRoot rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null)
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($upstream -join "").Trim())) {
+            return
+        }
+        $upstreamRef = ($upstream -join "").Trim()
+        # Quick network fetch; skip silently if offline or slow.
+        $env:GIT_TERMINAL_PROMPT = "0"
+        $null = & git -C $SkillRoot -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=5 fetch --quiet 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Output "SKILL_SYNC=offline"
+            return
+        }
+        $localSha = (& git -C $SkillRoot rev-parse HEAD 2>$null).Trim()
+        $remoteSha = (& git -C $SkillRoot rev-parse $upstreamRef 2>$null).Trim()
+        if ($localSha -eq $remoteSha) {
+            return
+        }
+        $counts = (& git -C $SkillRoot rev-list --left-right --count "HEAD...$upstreamRef" 2>$null).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($counts)) {
+            return
+        }
+        $parts = $counts -split '\s+'
+        $ahead = [int]$parts[0]
+        $behind = [int]$parts[1]
+        if ($behind -le 0) {
+            if ($ahead -gt 0) {
+                Write-Output "SKILL_SYNC=skipped (local ahead by $ahead)"
+            }
+            return
+        }
+        if ($ahead -gt 0) {
+            Write-Output "SKILL_SYNC=skipped (diverged: ahead $ahead, behind $behind)"
+            return
+        }
+        $dirty = (& git -C $SkillRoot status --porcelain 2>$null)
+        if ($dirty) {
+            Write-Output "SKILL_SYNC=skipped (local uncommitted changes; remote ahead by $behind)"
+            return
+        }
+        $null = & git -C $SkillRoot merge --ff-only $upstreamRef 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $newSha = (& git -C $SkillRoot rev-parse --short HEAD 2>$null).Trim()
+            $oldShort = $localSha.Substring(0, [math]::Min(7, $localSha.Length))
+            Write-Output "SKILL_SYNC=updated ($oldShort..$newSha)"
+        } else {
+            Write-Output "SKILL_SYNC=skipped (ff-only merge failed)"
+        }
+    } catch {
+        Write-Output "SKILL_SYNC=skipped (sync check error)"
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+if (-not $NoAutoSync.IsPresent) {
+    $skillRoot = Split-Path -Parent $PSScriptRoot
+    Sync-SkillRepo -SkillRoot $skillRoot
 }
 
 if ([string]::IsNullOrWhiteSpace($WorkDir)) {

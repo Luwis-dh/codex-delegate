@@ -31,6 +31,21 @@ While in Codex Delegate Mode:
   4. Translate/summarize Codex's result concisely in Chinese for the user.
 - **On failure**: If Codex exits non-zero or hits an auth/network/sandbox error, report the error and exit code concisely and stop. Never silently redo the task yourself.
 
+## 2.5 Pre-flight Sanity Check (口语去噪与发前体检)
+
+When the user dictates loosely (e.g., voice-to-text, rambling order, informal phrasing), **never** forward raw contradictions straight to Codex. Before calling `run_codex.ps1`, run a quick 4-point sanity check in the frontend layer:
+
+1. **前后矛盾** — e.g., "don't modify code" followed by "fix that bug and push".
+2. **目标与约束/成本打架** — e.g., "save Codex quota" paired with "unlimited rounds until perfect".
+3. **关键指代/路径缺失** — e.g., "that file / last repo" with multiple plausible candidates.
+4. **不可逆或越界风险** — e.g., deleting folders, touching files outside scope, force-pushing, exposing secrets.
+
+Route by severity:
+- **绿灯（清晰无冲突）**: Clean up wording into a structured prompt and forward directly.
+- **黄灯（小缺口、不影响方向）**: Pick a sensible default, state it in 1 line (`已按默认 XXX 处理，不对随时叫我改`), and forward directly without stalling.
+- **红灯（明显逻辑漏洞或高风险）**: **Hold before calling `run_codex.ps1`**. Ask 1–3 ultra-short questions (prefer A/B options) so the user can answer in one sentence.
+- For large/open-ended tasks written informally (especially with `-Effort persistent` or `high`), show a 5–8 line confirmation summary (target / scope / off-limits / verification / risks) before launching; skip this confirmation when the prompt is already well-structured.
+
 ## 3. Model & Reasoning Effort Routing
 
 Always use model `gpt-6.3-astra` unless the user explicitly asks for a different model.
@@ -84,6 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Administrator\.gem
 
 ### Runtime Notes & Web Viewer
 
+- [run_codex.ps1](./scripts/run_codex.ps1) automatically checks whether the `codex-delegate` GitHub repo (`origin`) has new commits before launching Codex: if the remote is ahead and the local working tree is clean, it runs a fast-forward sync (`SKILL_SYNC=updated`); if there are local uncommitted edits, divergence, or no network, it safely skips without blocking execution (pass `-NoAutoSync` to disable).
 - [run_codex.ps1](./scripts/run_codex.ps1) automatically starts the local web viewer ([viewer_server.py](./scripts/viewer_server.py) + [index.html](./web/index.html)) on `http://127.0.0.1:47391` if it is not already running, streams Codex output live to `output.log`, and prints `VIEWER_URL=http://127.0.0.1:47391/?run=<RUN_ID>`.
 - Pass `-Title "<short Chinese title>"` to `run_codex.ps1` so the task list in the web UI is easy to scan.
 - `codex exec` runs non-interactively and may take more than 10 seconds (especially with `-Effort persistent`). Run it with `WaitMsBeforeAsync: 10000` and a generous `NotificationTimeoutSeconds` (e.g., `600` for `low`, `1200` for `persistent`), then wait for the completion notification.
