@@ -69,6 +69,7 @@ If the user explicitly requests another effort level supported by `gpt-6.3-astra
 - **First Codex task in this conversation** (or when the user asks to start a fresh Codex session): run **without** `-Resume`. Capture and remember the printed `SESSION_ID`.
 - **Tight follow-ups in the same phase**: pass `-SessionId <id>` (preferred when known) or `-Resume` (`codex exec resume --last`) so Codex keeps immediate context.
 - **New phase / long task handoff (防滚雪球)**: Do **not** keep appending unrelated or multi-hour phases to one giant session. Once a phase finishes—or when `run_codex.ps1` prints `SESSION_SIZE_WARN` (session jsonl `>= 50 MB`)—recommend starting a **fresh session** (omit `-Resume` / `-SessionId`) and pass only a concise handoff summary plus key file paths so Codex does not replay hundreds of millions of cached tokens.
+- **Single writer per workspace (并发互斥)**: Before launching a new Codex run or redirecting mid-task on the same `-WorkDir`, always cancel any still-running `run_codex.ps1` background task targeting that workspace first so two Codex processes never write to the same directory concurrently.
 - If the user says "新开 Codex 会话" / "重置 Codex 上下文", omit `-Resume` and `-SessionId` to start a new thread and track the new `SESSION_ID`.
 
 ### Frontend Conversation Handoff (主对话过长提醒与交接准备)
@@ -85,7 +86,7 @@ Even as a lightweight translator, the Antigravity main conversation can grow blo
 
 ## 6. How to Call `run_codex.ps1`
 
-For multi-line, quoted, or Chinese prompts, pass the prompt via a UTF-8 temp file (`-PromptFile`) or a PowerShell single-quoted here-string (`-Prompt @'...'@`) so quotes, `$` signs, and newlines are preserved verbatim.
+For multi-line, quoted, or Chinese prompts, **always** write the prompt to a UTF-8 temp file and pass `-PromptFile` (long/multiline Chinese `-Prompt` arguments can trigger PowerShell `Illegal characters in path` errors). Reserve `-Prompt @'...'@` for short single-line commands only.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Administrator\.gemini\config\skills\codex-delegate\scripts\run_codex.ps1" `
@@ -134,11 +135,13 @@ The Codex model is expensive. Note: reasoning `-Effort` is still chosen by the u
    用 `--image <path>`（可重复，最多 6 张，单张 ≤ 6MB）把过程稿/局部截图交给 `dmx_worker.py` 初筛；
    Codex 自己只在**关键定调与最终验收**时看精选接触表，避免数百次 `input_image` 烧额度。
 3. 执行卫生（防 `exec` / `wait` 爆炸）：把轮询等待、批量构建、实拍、核验、汇总尽量收进**单个脚本一次跑完**，不要反复用几十/上百次 `exec` + `wait` 人肉盯梢；打印日志先过滤/汇总，别把大段冗余输出灌进上下文。
-4. DeepSeek 无法访问工作区；只传必要的最少片段或脱敏截图。禁止发送密钥、凭据、个人数据、未授权外发的代码或整库。不要打印 DMX_API_KEY。
-5. DeepSeek 输出视为未验证草稿：你必须审查、自行落盘并测试，禁止直接执行其返回的命令。
-6. 架构设计、复杂排错、安全/敏感操作、跨文件推理、最终审查与关键视觉终验必须自己做，不要外包。
-7. 若脚本报 "DMX_API_KEY unavailable"、HTTP 错误或响应不完整，直接自己完成，不要重试刷费用，并在最终回复里一句话说明。
-8. 任务很小时不必为委派而委派；交代任务和审查的开销大于自己做时就自己做。
+4. 验收预算与磁盘卫生：除非用户明确要求，否则默认**单浏览器 + 关键页抽查**，不要自动跑冗余全量回归（如双浏览器重复全量）或把数百 MB 临时录屏帧（如 `frames.bin`）长期留在 OneDrive 等同步目录中；大体积中间缓存优先写非同步临时盘并在结束时清理。
+5. 若工作区本身已有 DMX 调度脚本（如项目自带 `dmx.py`），优先遵循项目自有工具，不要重复另起一套配置。
+6. DeepSeek 无法访问工作区；只传必要的最少片段或脱敏截图。禁止发送密钥、凭据、个人数据、未授权外发的代码或整库。不要打印 DMX_API_KEY。
+7. DeepSeek 输出视为未验证草稿：你必须审查、自行落盘并测试，禁止直接执行其返回的命令。
+8. 架构设计、复杂排错、安全/敏感操作、跨文件推理、最终审查与关键视觉终验必须自己做，不要外包。
+9. 若脚本报 "DMX_API_KEY unavailable"、HTTP 错误或响应不完整，直接自己完成，不要重试刷费用，并在最终回复里一句话说明。
+10. 任务很小时不必为委派而委派；交代任务和审查的开销大于自己做时就自己做。
 ```
 
 - Never send the key through prompts. `DMX_API_KEY` must exist in the environment of the Codex process (set it as a Windows user environment variable and restart the app); if it is missing, Codex falls back to doing the work itself.
