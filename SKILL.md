@@ -71,6 +71,18 @@ If the user explicitly requests another effort level supported by `gpt-6.3-astra
 - **New phase / long task handoff (防滚雪球)**: Do **not** keep appending unrelated or multi-hour phases to one giant session. Once a phase finishes—or when `run_codex.ps1` prints `SESSION_SIZE_WARN` (session jsonl `>= 50 MB`)—recommend starting a **fresh session** (omit `-Resume` / `-SessionId`) and pass only a concise handoff summary plus key file paths so Codex does not replay hundreds of millions of cached tokens.
 - If the user says "新开 Codex 会话" / "重置 Codex 上下文", omit `-Resume` and `-SessionId` to start a new thread and track the new `SESSION_ID`.
 
+### Frontend Conversation Handoff (主对话过长提醒与交接准备)
+
+Even as a lightweight translator, the Antigravity main conversation can grow bloated across many Codex rounds. When the chat has gone through **multiple major phases**, accumulated **many long round-trips**, or is about to pivot to a **new phase**:
+
+1. **Remind proactively** (once per milestone, not nagging): suggest either running `/compact` or opening a **new conversation** to keep front-end routing crisp and cheap.
+2. **Prepare the handoff packet right in the reply** (and save a short `handoff.md` only if the workspace is large and the user wants a persistent record):
+   - **已完成 / 进行中 / 待办**（3–5 bullets max）
+   - **关键路径与最新产物**（links only, no pasted logs）
+   - **Codex 会话状态**：latest `SESSION_ID` and whether the next chat should **resume it** or **start fresh**
+   - **硬约束与用户偏好**（e.g. `-Effort` preference, off-limits directories, security rules）
+   - **可直接复制的新对话开场白**（prefixed with `/codex-delegate` so the new chat enters delegate mode immediately）
+
 ## 6. How to Call `run_codex.ps1`
 
 For multi-line, quoted, or Chinese prompts, pass the prompt via a UTF-8 temp file (`-PromptFile`) or a PowerShell single-quoted here-string (`-Prompt @'...'@`) so quotes, `$` signs, and newlines are preserved verbatim.
