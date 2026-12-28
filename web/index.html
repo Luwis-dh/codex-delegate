@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codex 任务看板</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --panel-2: #fafbfc;
+      --border: #e1e5eb;
+      --text: #181c22;
+      --muted: #5d6673;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --running: #b45309;
+      --running-bg: #fef3c7;
+      --done: #15803d;
+      --done-bg: #dcfce7;
+      --failed: #b91c1c;
+      --failed-bg: #fee2e2;
+      --code-bg: #f3f5f8;
+      --checker-a: #f0f2f5;
+      --checker-b: #e2e6ec;
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1014;
+        --panel: #161920;
+        --panel-2: #1c2029;
+        --border: #2a303c;
+        --text: #e7eaf0;
+        --muted: #98a2b3;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --running: #fbbf24;
+        --running-bg: #3b2d10;
+        --done: #4ade80;
+        --done-bg: #123320;
+        --failed: #f87171;
+        --failed-bg: #3b1717;
+        --code-bg: #101318;
+        --checker-a: #1a1e26;
+        --checker-b: #242934;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 276px 1fr;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    aside {
+      border-right: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .aside-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .aside-header h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .run-list {
+      overflow-y: auto;
+      padding: 8px;
+      flex: 1;
+      min-height: 0;
+    }
+    .run-item {
+      padding: 10px 11px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      margin-bottom: 5px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .run-item:hover { background: var(--code-bg); }
+    .run-item.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .run-title {
+      font-size: 13px;
+      font-weight: 550;
+      margin-bottom: 5px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+      line-height: 1.4;
+    }
+    .run-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Buttons & Badges */
+    .btn {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .btn.sm { font-size: 11.5px; padding: 2px 8px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .badge.running { color: var(--running); background: var(--running-bg); }
+    .badge.done { color: var(--done); background: var(--done-bg); }
+    .badge.failed { color: var(--failed); background: var(--failed-bg); }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .badge.running .dot { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .pill {
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--panel-2);
+      white-space: nowrap;
+    }
+
+    /* Main */
+    main {
+      overflow-y: auto;
+      padding: 16px 20px 28px;
+      min-height: 0;
+    }
+    .empty {
+      color: var(--muted);
+      padding: 40px 16px;
+      text-align: center;
+      font-size: 13.5px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    /* Compact Header */
+    .header-card { padding: 13px 16px; }
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .header-title {
+      font-size: 16.5px;
+      font-weight: 650;
+      margin: 0;
+      word-break: break-word;
+    }
+    .meta-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      align-items: center;
+    }
+    .meta-grid code {
+      color: var(--text);
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 11.5px;
+    }
+    .copy-hint {
+      font-size: 11px;
+      color: var(--done);
+      margin-left: 4px;
+    }
+
+    /* Section Head */
+    .section-head {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .section-head-left, .section-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .section-body {
+      padding: 12px 14px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .section-body.mono {
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12px;
+      background: var(--code-bg);
+      max-height: 46vh;
+      overflow-y: auto;
+    }
+
+    /* Artifacts Workspace */
+    .artifact-toolbar {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--panel);
+    }
+    .tab-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--code-bg); }
+    .tab-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: rgba(37, 99, 235, 0.25);
+      font-weight: 600;
+    }
+    .tab-count {
+      font-size: 11px;
+      opacity: 0.85;
+    }
+    .search-input {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      width: 170px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+
+    .artifact-split {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      height: 520px;
+      min-height: 360px;
+    }
+    .artifact-split.tall { height: 78vh; }
+    .artifact-list {
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 6px;
+      background: var(--panel-2);
+    }
+    .artifact-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      margin-bottom: 3px;
+    }
+    .artifact-row:hover { background: var(--code-bg); }
+    .artifact-row.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .artifact-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      object-fit: cover;
+      flex-shrink: 0;
+      background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 10px 10px;
+    }
+    .artifact-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+      background: var(--panel);
+      color: var(--muted);
+    }
+    .artifact-icon.html { color: #2563eb; background: rgba(37, 99, 235, 0.08); border-color: rgba(37, 99, 235, 0.25); }
+    .artifact-icon.image { color: #7c3aed; background: rgba(124, 58, 237, 0.08); border-color: rgba(124, 58, 237, 0.25); }
+    .artifact-icon.pdf { color: #dc2626; background: rgba(220, 38, 38, 0.08); border-color: rgba(220, 38, 38, 0.25); }
+    .artifact-icon.markdown { color: #059669; background: rgba(5, 150, 105, 0.08); border-color: rgba(5, 150, 105, 0.25); }
+    .artifact-icon.video, .artifact-icon.audio { color: #d97706; background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.25); }
+    .artifact-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .artifact-name {
+      font-size: 12.5px;
+      font-weight: 550;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .artifact-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .preview-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--panel);
+    }
+    .preview-head {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--panel-2);
+      flex-shrink: 0;
+    }
+    .preview-path {
+      font-size: 12px;
+      font-family: Consolas, "Cascadia Code", monospace;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+    }
+    .preview-stage {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .preview-iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #ffffff;
+      flex: 1;
+    }
+    .preview-image-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 16px 16px;
+      overflow: auto;
+    }
+    .preview-image-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+      border-radius: 4px;
+      cursor: zoom-in;
+    }
+    .preview-media-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: var(--code-bg);
+    }
+    .preview-media-wrap video { max-width: 100%; max-height: 100%; border-radius: 6px; }
+    .preview-code {
+      margin: 0;
+      padding: 12px 14px;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: var(--code-bg);
+      flex: 1;
+      overflow: auto;
+    }
+    .md-body {
+      padding: 14px 18px;
+      font-size: 13.5px;
+      line-height: 1.65;
+      overflow: auto;
+      flex: 1;
+    }
+    .md-body h1, .md-body h2, .md-body h3 { margin: 14px 0 8px; line-height: 1.35; }
+    .md-body h1 { font-size: 19px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+    .md-body h2 { font-size: 16px; }
+    .md-body h3 { font-size: 14.5px; }
+    .md-body p { margin: 6px 0; }
+    .md-body ul, .md-body ol { margin: 6px 0; padding-left: 22px; }
+    .md-body code {
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12px;
+      background: var(--code-bg);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .md-body pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow-x: auto;
+    }
+    .md-body pre code { background: transparent; padding: 0; }
+    .md-body blockquote {
+      margin: 8px 0;
+      padding: 4px 12px;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+
+    /* Progress List */
+    .progress-wrap { position: relative; }
+    .progress-list {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 44vh;
+      overflow-y: auto;
+      background: var(--code-bg);
+    }
+    .progress-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12.8px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .progress-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 650;
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin-right: 6px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      vertical-align: middle;
+    }
+    .progress-tag.exec { color: #b45309; background: var(--running-bg); }
+    .progress-tag.reply { color: var(--done); background: var(--done-bg); }
+    .progress-empty {
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 10px 4px;
+    }
+    .new-items-btn {
+      position: absolute;
+      right: 16px;
+      bottom: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+      display: none;
+    }
+    .new-items-btn.show { display: inline-flex; align-items: center; gap: 4px; }
+
+    /* Collapsible Prompt */
+    .prompt-summary {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 400;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 52vw;
+    }
+    .prompt-body {
+      max-height: 42vh;
+      overflow-y: auto;
+      background: var(--code-bg);
+    }
+    .hidden { display: none !important; }
+
+    /* Live heartbeat & stats */
+    .heartbeat-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+    .heartbeat-dot.fresh { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18); }
+    .heartbeat-dot.warm { background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18); }
+    .heartbeat-dot.stale { background: #94a3b8; }
+
+    /* Directory filter select */
+    .dir-select {
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      max-width: 240px;
+      outline: none;
+    }
+    .dir-select:focus { border-color: var(--accent); }
+
+    /* Gallery grid mode */
+    .gallery-wrap {
+      padding: 12px;
+      overflow-y: auto;
+      height: 520px;
+      background: var(--panel-2);
+    }
+    .gallery-wrap.tall { height: 78vh; }
+    .gallery-group { margin-bottom: 16px; }
+    .gallery-group-title {
+      font-size: 11.5px;
+      font-weight: 650;
+      color: var(--muted);
+      font-family: Consolas, "Cascadia Code", monospace;
+      margin: 0 0 8px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 10px;
+    }
+    .gallery-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.12s, transform 0.12s;
+      display: flex;
+      flex-direction: column;
+    }
+    .gallery-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .gallery-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .gallery-thumb {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 12px 12px;
+      display: block;
+    }
+    .gallery-placeholder {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .gallery-meta {
+      padding: 6px 8px;
+      font-size: 11.5px;
+    }
+    .gallery-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .gallery-sub {
+      color: var(--muted);
+      font-size: 10.5px;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Fullscreen Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 12, 16, 0.88);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+    }
+    .lightbox-bar {
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(20, 23, 30, 0.96);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e7eaf0;
+      font-size: 12.5px;
+    }
+    .lightbox-path {
+      font-family: Consolas, "Cascadia Code", monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .lightbox-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .lightbox-body img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 4px;
+      background: #fff;
+    }
+    .lightbox-body iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+      border-radius: 4px;
+    }
+
+    @media (max-width: 960px) {
+      .artifact-split { grid-template-columns: 1fr; height: auto; }
+      .artifact-list { border-right: none; border-bottom: 1px solid var(--border); max-height: 220px; }
+      .preview-stage { min-height: 360px; }
+    }
+    @media (max-width: 780px) {
+      body { grid-template-columns: 1fr; height: auto; overflow: auto; }
+      aside { border-right: none; border-bottom: 1px solid var(--border); max-height: 220px; }
+      main { overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="aside-header">
+      <h1>Codex 任务看板</h1>
+      <button class="btn sm" id="refreshBtn" type="button">刷新</button>
+    </div>
+    <div class="run-list" id="runList">
+      <div class="empty">加载中...</div>
+    </div>
+  </aside>
+
+  <main id="detailPane">
+    <div class="empty">左侧选择一条任务查看详情</div>
+  </main>
+
+  <script>
+    const runListEl = document.getElementById("runList");
+    const detailPaneEl = document.getElementById("detailPane");
+    const refreshBtn = document.getElementById("refreshBtn");
+
+    let currentRunId = new URLSearchParams(location.search).get("run") || "";
+    let mountedRunId = "";
+    let showRawLog = false;
+    let promptExpanded = false;
+    let lastMsgRenderedMd = true;
+    let artifactTab = "featured"; // featured | html | image | doc | all | workdir
+    let artifactQuery = "";
+    let artifactDirFilter = "";
+    let artifactViewMode = "split"; // split | gallery
+    let artifactAutoFollow = false;
+    let artifactTall = false;
+    let progressNewestFirst = true;
+    let selectedArtifactRel = "";
+    let selectedArtifactStamp = ""; // mtime_ms:size
+    let previewMdMode = "render"; // render | raw
+    let cachedArtifacts = [];
+    let cachedCounts = {};
+    let cachedArtifactsMeta = {};
+    let cachedProgress = null; // server-side extracted progress
+    let cachedStats = {};
+    let currentMeta = {};
+    let lastRunsSignature = "";
+    let lastProgressSignature = "";
+    let lastProgressCount = 0;
+    let lastPromptText = "";
+    let lastMessageText = "";
+    let lastRawLogText = "";
+    let lastSeenTopFeaturedRel = "";
+    let pollTimer = null;
+    let tickerTimer = null;
+    let artifactPollCounter = 0;
+    let isCurrentRunning = false;
+    let lightboxOpen = false;
+
+    function esc(text) {
+      return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function statusLabel(status) {
+      if (status === "running") return "运行中";
+      if (status === "done") return "已完成";
+      if (status === "failed") return "失败";
+      return status || "未知";
+    }
+
+    function statusClass(status) {
+      if (status === "running" || status === "done" || status === "failed") return status;
+      return "";
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleString("zh-CN", {
+        hour12: false,
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    }
+
+    function formatShortTime(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleTimeString("zh-CN", { hour12: false });
+    }
+
+    function formatBytes(bytes) {
+      if (bytes == null || Number.isNaN(bytes)) return "-";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+    }
+
+    function formatDuration(sec) {
+      if (sec == null || Number.isNaN(sec) || sec < 0) return "-";
+      const s = Math.floor(sec);
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m ${String(r).padStart(2, "0")}s`;
+      if (m > 0) return `${m}m ${String(r).padStart(2, "0")}s`;
+      return `${r}s`;
+    }
+
+    function formatAgo(ms) {
+      if (!ms) return "-";
+      const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (sec < 60) return `${sec} 秒前`;
+      const m = Math.floor(sec / 60);
+      if (m < 60) return `${m} 分钟前`;
+      return `${Math.floor(m / 60)} 小时前`;
+    }
+
+    function updateLiveHeaderClock() {
+      const elapsedEl = document.getElementById("hdrElapsed");
+      const hbEl = document.getElementById("hdrHeartbeat");
+      if (elapsedEl) {
+        if (currentMeta.status === "running" && currentMeta.started_at) {
+          const started = new Date(currentMeta.started_at).getTime();
+          if (!Number.isNaN(started)) {
+            elapsedEl.textContent = formatDuration((Date.now() - started) / 1000);
+          }
+        } else if (currentMeta.duration_sec != null) {
+          elapsedEl.textContent = formatDuration(currentMeta.duration_sec);
+        }
+      }
+      if (hbEl) {
+        const mtimeMs = cachedStats.log_mtime_ms;
+        if (!mtimeMs) {
+          hbEl.innerHTML = "";
+        } else if (currentMeta.status === "running") {
+          const ageSec = Math.max(0, (Date.now() - mtimeMs) / 1000);
+          const cls = ageSec < 120 ? "fresh" : (ageSec < 480 ? "warm" : "stale");
+          hbEl.innerHTML = `<span><span class="heartbeat-dot ${cls}"></span>最近输出：<code>${esc(formatAgo(mtimeMs))}</code></span>`;
+        } else {
+          hbEl.innerHTML = `<span>最后输出：<code>${esc(formatShortTime(cachedStats.log_mtime))}</code></span>`;
+        }
+      }
+    }
+
+    function ensureElapsedTicker() {
+      if (tickerTimer) return;
+      tickerTimer = setInterval(() => {
+        if (isCurrentRunning) updateLiveHeaderClock();
+      }, 1000);
+    }
+
+    function kindLabel(kind, ext) {
+      if (kind === "html") return "HTML";
+      if (kind === "image") return (ext || "IMG").replace(".", "").toUpperCase().slice(0, 4) || "IMG";
+      if (kind === "pdf") return "PDF";
+      if (kind === "markdown") return "MD";
+      if (kind === "video") return "VID";
+      if (kind === "audio") return "AUD";
+      if (kind === "text") return (ext || "TXT").replace(".", "").toUpperCase().slice(0, 4) || "TXT";
+      return "FILE";
+    }
+
+    function hasChinese(text) {
+      return /[\u4e00-\u9fff]/.test(text);
+    }
+
+    async function copyText(text, hintEl) {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (hintEl) {
+          hintEl.textContent = "已复制";
+          setTimeout(() => { if (hintEl) hintEl.textContent = ""; }, 1400);
+        }
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (hintEl) {
+          hintEl.textContent = "已复制";
+          setTimeout(() => { if (hintEl) hintEl.textContent = ""; }, 1400);
+        }
+      }
+    }
+
+    function renderMarkdownLite(md) {
+      const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+      const out = [];
+      let inCode = false;
+      let codeBuf = [];
+      let listType = "";
+
+      const closeList = () => {
+        if (listType) {
+          out.push(`</${listType}>`);
+          listType = "";
+        }
+      };
+
+      const inlineFmt = (s) => {
+        let r = esc(s);
+        r = r.replace(/`([^`]+)`/g, "<code>$1</code>");
+        r = r.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+        r = r.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        return r;
+      };
+
+      for (const raw of lines) {
+        if (raw.trim().startsWith("```")) {
+          closeList();
+          if (!inCode) {
+            inCode = true;
+            codeBuf = [];
+          } else {
+            out.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+            inCode = false;
+          }
+          continue;
+        }
+        if (inCode) {
+          codeBuf.push(raw);
+          continue;
+        }
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          closeList();
+          continue;
+        }
+        const hMatch = raw.match(/^(#{1,3})\s+(.+)$/);
+        if (hMatch) {
+          closeList();
+          const lvl = hMatch[1].length;
+          out.push(`<h${lvl}>${inlineFmt(hMatch[2])}</h${lvl}>`);
+          continue;
+        }
+        if (trimmed.startsWith("> ")) {
+          closeList();
+          out.push(`<blockquote>${inlineFmt(trimmed.slice(2))}</blockquote>`);
+          continue;
+        }
+        const ulMatch = raw.match(/^\s*[-*]\s+(.+)$/);
+        if (ulMatch) {
+          if (listType !== "ul") {
+            closeList();
+            out.push("<ul>");
+            listType = "ul";
+          }
+          out.push(`<li>${inlineFmt(ulMatch[1])}</li>`);
+          continue;
+        }
+        const olMatch = raw.match(/^\s*\d+[.)]\s+(.+)$/);
+        if (olMatch) {
+          if (listType !== "ol") {
+            closeList();
+            out.push("<ol>");
+            listType = "ol";
+          }
+          out.push(`<li>${inlineFmt(olMatch[1])}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p>${inlineFmt(trimmed)}</p>`);
+      }
+      if (inCode) out.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+      closeList();
+      return out.join("\n");
+    }
+
+    function isNoiseLine(line) {
+      const t = line.trim();
+      if (!t) return true;
+      if (t === "System.Management.Automation.RemoteException") return true;
+      if (t.startsWith("diff --git ") || t.startsWith("index ") || t.startsWith("@@ ") ||
+          t.startsWith("+++ ") || t.startsWith("--- ") || t.startsWith("new file mode ") ||
+          t.startsWith("deleted file mode ") || t.startsWith("WARNING: This thread is configured") ||
+          t.startsWith("- To review requests yourself") || t.startsWith("- To change the thread's saved reviewer") ||
+          t.startsWith("- To disable approval prompts") || t.startsWith("OpenAI Codex v")) return true;
+      if (line.length > 1 && (line[0] === "+" || line[0] === "-") && !line.startsWith("- ") && !line.startsWith("* ")) return true;
+      return false;
+    }
+
+    function parseProgress(rawLog) {
+      const items = [];
+      let tokensUsed = "";
+      if (!rawLog) return { items, tokensUsed };
+
+      const lines = rawLog.split(/\r?\n/);
+      let section = "";
+      let buffer = [];
+      let inHeaderBanner = false;
+      let inNoiseBlock = false;
+
+      const flushBuffer = () => {
+        if (!buffer.length) return;
+        const text = buffer.join("\n").trim();
+        buffer = [];
+        if (!text || section === "user" || section === "header") return;
+
+        if (section === "exec") {
+          const firstLine = text.split("\n")[0].trim();
+          if (hasChinese(firstLine) && !isNoiseLine(firstLine)) {
+            items.push({ tag: "执行", kind: "exec", text: firstLine.slice(0, 140) });
+          }
+          return;
+        }
+
+        const chineseLines = text
+          .split("\n")
+          .map(l => l.trim())
+          .filter(l => l && hasChinese(l) && !isNoiseLine(l));
+
+        if (chineseLines.length) {
+          const tag = section === "thinking" ? "思考" : (section === "codex" ? "进展" : "进展");
+          const kind = section === "codex" ? "reply" : "think";
+          let joined = chineseLines.join("\n");
+          if (joined.length > 600) joined = joined.slice(0, 600) + "…";
+          const last = items[items.length - 1];
+          if (!last || last.text !== joined) {
+            items.push({ tag, kind, text: joined });
+          }
+        }
+      };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) continue;
+        if (trimmed === "--------") {
+          flushBuffer();
+          inHeaderBanner = !inHeaderBanner;
+          inNoiseBlock = false;
+          section = inHeaderBanner ? "header" : "";
+          continue;
+        }
+        if (inHeaderBanner) continue;
+
+        if (trimmed === "tokens used") {
+          flushBuffer();
+          inNoiseBlock = false;
+          const nextLine = (lines[i + 1] || "").trim();
+          if (/^[\d,]+$/.test(nextLine)) {
+            tokensUsed = nextLine;
+            i++;
+          }
+          section = "after_tokens";
+          continue;
+        }
+
+        if (trimmed === "user" || trimmed === "codex" || trimmed === "thinking" || trimmed === "exec" || trimmed === "file update" || trimmed === "apply patch") {
+          flushBuffer();
+          inNoiseBlock = false;
+          section = trimmed;
+          continue;
+        }
+
+        if (section === "codex" || section === "thinking") {
+          if (trimmed.startsWith("diff --git ") || trimmed.startsWith("succeeded in ") || trimmed.startsWith("exited ") || trimmed.startsWith("file update:")) {
+            flushBuffer();
+            inNoiseBlock = true;
+            continue;
+          }
+          if (inNoiseBlock || isNoiseLine(line)) continue;
+        }
+
+        buffer.push(line);
+      }
+      flushBuffer();
+
+      return { items, tokensUsed };
+    }
+
+    function updateUrl(runId) {
+      const url = new URL(location.href);
+      if (runId) url.searchParams.set("run", runId);
+      else url.searchParams.delete("run");
+      history.replaceState(null, "", url.toString());
+    }
+
+    function mountRunShell() {
+      detailPaneEl.innerHTML = `
+        <div class="card header-card">
+          <div class="header-top">
+            <h2 class="header-title" id="hdrTitle">-</h2>
+            <span class="badge" id="hdrStatus">-</span>
+          </div>
+          <div class="meta-grid" id="hdrMeta"></div>
+        </div>
+
+        <div class="card" id="artifactsCard">
+          <div class="section-head">
+            <div class="section-head-left">
+              <span>中途产物与文件预览</span>
+              <span class="pill" id="artifactScopeBadge">本次任务改动</span>
+              <span class="pill" id="artifactSummaryBadge">扫描中...</span>
+            </div>
+            <div class="section-actions">
+              <select class="dir-select" id="artifactDirFilter" title="按目录筛选">
+                <option value="">全部目录</option>
+              </select>
+              <input class="search-input" id="artifactSearch" type="search" placeholder="筛选文件名或目录..." />
+              <button class="btn sm" id="toggleViewModeBtn" type="button">画廊视图</button>
+              <button class="btn sm" id="toggleAutoFollowBtn" type="button" title="新 HTML/图片生成时自动切换预览">自动跟随</button>
+              <button class="btn sm" id="toggleTallBtn" type="button">放大预览</button>
+              <button class="btn sm" id="refreshArtifactsBtn" type="button">刷新文件</button>
+            </div>
+          </div>
+          <div class="artifact-toolbar">
+            <div class="tab-row" id="artifactTabs"></div>
+          </div>
+          <div class="artifact-split" id="artifactSplit">
+            <div class="artifact-list" id="artifactList">
+              <div class="empty">正在扫描工作目录...</div>
+            </div>
+            <div class="preview-pane" id="previewPane">
+              <div class="empty">点击左侧任意文件即可直接预览</div>
+            </div>
+          </div>
+          <div class="gallery-wrap hidden" id="artifactGallery"></div>
+        </div>
+
+        <div class="card" id="lastMsgCard">
+          <div class="section-head">
+            <div class="section-head-left">
+              <span>最终回复</span>
+              <span class="pill" id="lastMsgState">等待中</span>
+            </div>
+            <div class="section-actions">
+              <button class="btn sm" id="toggleLastMsgMdBtn" type="button">源码</button>
+              <button class="btn sm" id="copyLastMsgBtn" type="button">复制</button>
+              <span class="copy-hint" id="copyLastMsgHint"></span>
+            </div>
+          </div>
+          <div id="lastMsgBodyWrap"></div>
+        </div>
+
+        <div class="card" id="progressCard">
+          <div class="section-head">
+            <div class="section-head-left">
+              <span id="logSectionTitle">执行进展（中文摘要）</span>
+              <span class="pill" id="logStatusPill">-</span>
+              <span class="pill" id="logCountPill">0 条</span>
+            </div>
+            <div class="section-actions">
+              <button class="btn sm" id="toggleProgressOrderBtn" type="button">正序</button>
+              <button class="btn sm" id="jumpBottomBtn" type="button">跳到底部</button>
+              <button class="btn sm" id="toggleLogBtn" type="button">查看原始日志</button>
+            </div>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-list" id="logBody"></div>
+            <button class="new-items-btn" id="newItemsBtn" type="button">↓ 有新进展</button>
+          </div>
+        </div>
+
+        <div class="card" id="promptCard">
+          <div class="section-head">
+            <div class="section-head-left">
+              <span>任务原文（Prompt）</span>
+              <span class="pill" id="promptLenPill">0 字</span>
+              <span class="prompt-summary" id="promptPreview"></span>
+            </div>
+            <div class="section-actions">
+              <button class="btn sm" id="copyPromptBtn" type="button">复制原文</button>
+              <span class="copy-hint" id="copyPromptHint"></span>
+              <button class="btn sm" id="togglePromptBtn" type="button">展开原文</button>
+            </div>
+          </div>
+          <pre class="section-body prompt-body hidden" id="promptBody"></pre>
+        </div>
+      `;
+
+      // Wire events once per mounted run
+      const dirSelectEl = document.getElementById("artifactDirFilter");
+      dirSelectEl.value = artifactDirFilter;
+      dirSelectEl.addEventListener("change", () => {
+        artifactDirFilter = dirSelectEl.value;
+        renderArtifactView();
+      });
+
+      const searchEl = document.getElementById("artifactSearch");
+      searchEl.value = artifactQuery;
+      searchEl.addEventListener("input", () => {
+        artifactQuery = searchEl.value.trim().toLowerCase();
+        renderArtifactView();
+      });
+
+      const viewModeBtn = document.getElementById("toggleViewModeBtn");
+      viewModeBtn.textContent = artifactViewMode === "gallery" ? "列表预览" : "画廊视图";
+      viewModeBtn.classList.toggle("active", artifactViewMode === "gallery");
+      viewModeBtn.addEventListener("click", () => {
+        artifactViewMode = artifactViewMode === "gallery" ? "split" : "gallery";
+        viewModeBtn.textContent = artifactViewMode === "gallery" ? "列表预览" : "画廊视图";
+        viewModeBtn.classList.toggle("active", artifactViewMode === "gallery");
+        renderArtifactView();
+      });
+
+      const autoFollowBtn = document.getElementById("toggleAutoFollowBtn");
+      autoFollowBtn.classList.toggle("active", artifactAutoFollow);
+      autoFollowBtn.addEventListener("click", () => {
+        artifactAutoFollow = !artifactAutoFollow;
+        autoFollowBtn.classList.toggle("active", artifactAutoFollow);
+      });
+
+      const splitEl = document.getElementById("artifactSplit");
+      const galleryEl = document.getElementById("artifactGallery");
+      const tallBtn = document.getElementById("toggleTallBtn");
+      splitEl.classList.toggle("tall", artifactTall);
+      galleryEl.classList.toggle("tall", artifactTall);
+      tallBtn.textContent = artifactTall ? "收起高度" : "放大预览";
+      tallBtn.addEventListener("click", () => {
+        artifactTall = !artifactTall;
+        splitEl.classList.toggle("tall", artifactTall);
+        galleryEl.classList.toggle("tall", artifactTall);
+        tallBtn.textContent = artifactTall ? "收起高度" : "放大预览";
+      });
+
+      document.getElementById("refreshArtifactsBtn").addEventListener("click", () => {
+        loadArtifacts(currentRunId, true);
+      });
+
+      document.getElementById("toggleLastMsgMdBtn").addEventListener("click", () => {
+        lastMsgRenderedMd = !lastMsgRenderedMd;
+        renderLastMessage(lastMessageText, isCurrentRunning);
+      });
+
+      document.getElementById("copyLastMsgBtn").addEventListener("click", () => {
+        copyText(lastMessageText, document.getElementById("copyLastMsgHint"));
+      });
+
+      const orderBtn = document.getElementById("toggleProgressOrderBtn");
+      orderBtn.textContent = progressNewestFirst ? "最新在前" : "时间正序";
+      orderBtn.addEventListener("click", () => {
+        progressNewestFirst = !progressNewestFirst;
+        orderBtn.textContent = progressNewestFirst ? "最新在前" : "时间正序";
+        lastProgressSignature = "";
+        lastProgressCount = 0;
+        updateLogView(lastRawLogText, isCurrentRunning, false);
+      });
+
+      document.getElementById("toggleLogBtn").addEventListener("click", () => {
+        showRawLog = !showRawLog;
+        lastProgressSignature = "";
+        lastProgressCount = 0;
+        updateLogView(lastRawLogText, isCurrentRunning, true);
+      });
+
+      document.getElementById("jumpBottomBtn").addEventListener("click", () => {
+        const logEl = document.getElementById("logBody");
+        if (logEl) {
+          logEl.scrollTop = logEl.scrollHeight;
+          document.getElementById("newItemsBtn").classList.remove("show");
+        }
+      });
+
+      document.getElementById("newItemsBtn").addEventListener("click", () => {
+        const logEl = document.getElementById("logBody");
+        if (logEl) {
+          logEl.scrollTop = logEl.scrollHeight;
+          document.getElementById("newItemsBtn").classList.remove("show");
+        }
+      });
+
+      document.getElementById("logBody").addEventListener("scroll", () => {
+        const logEl = document.getElementById("logBody");
+        if (logEl && logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 48) {
+          document.getElementById("newItemsBtn").classList.remove("show");
+        }
+      });
+
+      document.getElementById("togglePromptBtn").addEventListener("click", () => {
+        promptExpanded = !promptExpanded;
+        updatePromptVisibility();
+      });
+
+      document.getElementById("copyPromptBtn").addEventListener("click", () => {
+        copyText(lastPromptText, document.getElementById("copyPromptHint"));
+      });
+
+      mountedRunId = currentRunId;
+      lastProgressSignature = "";
+      lastProgressCount = 0;
+      lastRawLogText = "";
+      selectedArtifactRel = "";
+      selectedArtifactStamp = "";
+      lastSeenTopFeaturedRel = "";
+      artifactDirFilter = "";
+      cachedArtifacts = [];
+      cachedCounts = {};
+      cachedProgress = null;
+      cachedStats = {};
+      updatePromptVisibility();
+    }
+
+    function updatePromptVisibility() {
+      const body = document.getElementById("promptBody");
+      const btn = document.getElementById("togglePromptBtn");
+      if (!body || !btn) return;
+      body.classList.toggle("hidden", !promptExpanded);
+      btn.textContent = promptExpanded ? "收起原文" : "展开原文";
+    }
+
+    function renderLastMessage(text, isRunning) {
+      const wrap = document.getElementById("lastMsgBodyWrap");
+      const stateEl = document.getElementById("lastMsgState");
+      const mdBtn = document.getElementById("toggleLastMsgMdBtn");
+      if (!wrap || !stateEl || !mdBtn) return;
+
+      mdBtn.textContent = lastMsgRenderedMd ? "源码" : "渲染";
+      stateEl.textContent = text ? "已生成" : (isRunning ? "执行中..." : "暂无");
+
+      if (!text) {
+        wrap.innerHTML = `<div class="section-body" style="color:var(--muted)">${isRunning ? "Codex 正在执行中，完成后会在此展示最终回复…" : "(暂无最终回复)"}</div>`;
+        return;
+      }
+      if (lastMsgRenderedMd) {
+        wrap.innerHTML = `<div class="md-body">${renderMarkdownLite(text)}</div>`;
+      } else {
+        wrap.innerHTML = `<pre class="section-body">${esc(text)}</pre>`;
+      }
+    }
+
+    function updateLogView(rawLog, isRunning, forceScrollBottom = false) {
+      const titleEl = document.getElementById("logSectionTitle");
+      const pillEl = document.getElementById("logStatusPill");
+      const countPillEl = document.getElementById("logCountPill");
+      const orderBtn = document.getElementById("toggleProgressOrderBtn");
+      const toggleBtn = document.getElementById("toggleLogBtn");
+      const logEl = document.getElementById("logBody");
+      const newBtn = document.getElementById("newItemsBtn");
+      if (!logEl || !titleEl || !pillEl || !toggleBtn) return;
+
+      titleEl.textContent = showRawLog ? "原始执行日志（末尾 512 KB）" : "执行进展（全量中文摘要）";
+      toggleBtn.textContent = showRawLog ? "只看中文进展" : "查看原始日志";
+      if (orderBtn) orderBtn.classList.toggle("hidden", showRawLog);
+      pillEl.textContent = isRunning ? "实时增量刷新" : "已结束";
+
+      const prevScrollTop = logEl.scrollTop;
+      const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 48;
+
+      if (showRawLog) {
+        if (!logEl.classList.contains("section-body")) {
+          logEl.className = "section-body mono";
+        }
+        const newSig = `raw:${rawLog.length}:${rawLog.slice(-120)}`;
+        if (countPillEl) countPillEl.textContent = cachedStats.log_bytes ? formatBytes(cachedStats.log_bytes) : "-";
+        if (newSig !== lastProgressSignature) {
+          const hadContent = lastProgressSignature !== "";
+          logEl.textContent = rawLog || "(暂无日志输出)";
+          lastProgressSignature = newSig;
+          if (forceScrollBottom || (wasAtBottom && isRunning)) {
+            logEl.scrollTop = logEl.scrollHeight;
+            newBtn.classList.remove("show");
+          } else {
+            logEl.scrollTop = prevScrollTop;
+            if (hadContent && isRunning) newBtn.classList.add("show");
+          }
+        }
+        return;
+      }
+
+      if (!logEl.classList.contains("progress-list")) {
+        logEl.className = "progress-list";
+      }
+
+      const rawItems = Array.isArray(cachedProgress) ? cachedProgress : parseProgress(rawLog).items;
+      const items = progressNewestFirst ? rawItems.slice().reverse() : rawItems;
+      if (countPillEl) countPillEl.textContent = `${rawItems.length} 条`;
+      const sigItem = progressNewestFirst ? items[0] : items[items.length - 1];
+      const sig = `prog:${progressNewestFirst ? "desc" : "asc"}:${items.length}:${sigItem ? sigItem.tag + ":" + sigItem.text.slice(-80) : ""}`;
+      if (sig === lastProgressSignature && !forceScrollBottom) {
+        return;
+      }
+
+      if (!items.length) {
+        const msg = isRunning ? "Codex 正在执行中，等待中文进展…" : "暂无额外中文过程信息（可点右上角查看原始日志）";
+        logEl.innerHTML = `<div class="progress-empty">${esc(msg)}</div>`;
+        lastProgressSignature = sig;
+        lastProgressCount = 0;
+        return;
+      }
+
+      const renderItemHtml = (it, idx) => {
+        const num = progressNewestFirst ? (items.length - idx) : (idx + 1);
+        const tagCls = it.kind === "exec" ? "progress-tag exec" : (it.kind === "reply" ? "progress-tag reply" : "progress-tag");
+        return `<div class="progress-item"><span class="progress-tag" style="background:var(--code-bg);color:var(--muted);">#${num}</span><span class="${tagCls}">${esc(it.tag)}</span>${esc(it.text)}</div>`;
+      };
+
+      const grew = items.length > lastProgressCount;
+      logEl.innerHTML = items.map(renderItemHtml).join("");
+      lastProgressCount = items.length;
+      lastProgressSignature = sig;
+
+      if (progressNewestFirst) {
+        if (forceScrollBottom || prevScrollTop < 24) {
+          logEl.scrollTop = 0;
+          newBtn.classList.remove("show");
+        } else {
+          logEl.scrollTop = prevScrollTop;
+          if (grew && isRunning) newBtn.classList.add("show");
+        }
+      } else if (forceScrollBottom || (wasAtBottom && isRunning)) {
+        logEl.scrollTop = logEl.scrollHeight;
+        newBtn.classList.remove("show");
+      } else {
+        logEl.scrollTop = prevScrollTop;
+        if (grew && isRunning) newBtn.classList.add("show");
+      }
+    }
+
+    function renderArtifactTabs() {
+      const tabsEl = document.getElementById("artifactTabs");
+      if (!tabsEl) return;
+      const scopeBadge = document.getElementById("artifactScopeBadge");
+      const summaryBadge = document.getElementById("artifactSummaryBadge");
+      if (scopeBadge) {
+        scopeBadge.textContent = artifactTab === "workdir" ? "整个工作目录" : "本次任务改动";
+      }
+      if (summaryBadge) {
+        const total = cachedArtifactsMeta.total ?? cachedArtifacts.length;
+        const shown = cachedArtifacts.length;
+        summaryBadge.textContent = cachedArtifactsMeta.truncated ? `显示 ${shown} / ${total} 个` : `${total} 个文件`;
+      }
+
+      const c = cachedCounts || {};
+      const defs = [
+        { id: "featured", label: "重点产物", count: artifactTab === "workdir" ? null : (c.featured ?? 0) },
+        { id: "html", label: "网页/幻灯片", count: artifactTab === "workdir" ? null : (c.html ?? 0) },
+        { id: "image", label: "图片", count: artifactTab === "workdir" ? null : (c.image ?? 0) },
+        { id: "doc", label: "文档", count: artifactTab === "workdir" ? null : (c.doc ?? 0) },
+        { id: "all", label: "本次全部", count: artifactTab === "workdir" ? null : (c.all ?? 0) },
+        { id: "workdir", label: "浏览目录全部", count: artifactTab === "workdir" ? (c.all ?? 0) : null },
+      ];
+      tabsEl.innerHTML = defs.map(d => {
+        const countHtml = d.count != null ? `<span class="tab-count">(${d.count})</span>` : "";
+        return `<button class="tab-btn ${artifactTab === d.id ? "active" : ""}" data-tab="${d.id}" type="button">${esc(d.label)}${countHtml}</button>`;
+      }).join("");
+
+      for (const btn of tabsEl.querySelectorAll(".tab-btn")) {
+        btn.addEventListener("click", () => {
+          const nextTab = btn.dataset.tab;
+          const prevScope = artifactTab === "workdir" ? "all" : "run";
+          const nextScope = nextTab === "workdir" ? "all" : "run";
+          artifactTab = nextTab;
+          if (prevScope !== nextScope) {
+            loadArtifacts(currentRunId, true);
+          } else {
+            renderArtifactTabs();
+            renderArtifactView();
+          }
+        });
+      }
+    }
+
+    function updateDirFilterOptions() {
+      const sel = document.getElementById("artifactDirFilter");
+      if (!sel) return;
+      const dirStats = new Map();
+      for (const a of cachedArtifacts) {
+        const d = a.dir || "(根目录)";
+        const cur = dirStats.get(d) || { dir: d, count: 0, featured: 0, latest: 0 };
+        cur.count += 1;
+        if (a.featured) cur.featured += 1;
+        if (a.mtime_ms > cur.latest) cur.latest = a.mtime_ms;
+        dirStats.set(d, cur);
+      }
+      const dirs = Array.from(dirStats.values()).sort((x, y) => (y.latest - x.latest) || (y.featured - x.featured));
+      const keep = artifactDirFilter;
+      sel.innerHTML = `<option value="">全部目录 (${dirs.length})</option>` + dirs.map(d =>
+        `<option value="${esc(d.dir)}" ${d.dir === keep ? "selected" : ""}>${esc(d.dir)} (${d.count})</option>`
+      ).join("");
+      if (keep && !dirStats.has(keep)) {
+        artifactDirFilter = "";
+        sel.value = "";
+      }
+    }
+
+    function getFilteredArtifacts() {
+      let list = cachedArtifacts.slice();
+      if (artifactTab === "featured") {
+        list = list.filter(a => a.featured);
+      } else if (artifactTab === "html") {
+        list = list.filter(a => a.kind === "html");
+      } else if (artifactTab === "image") {
+        list = list.filter(a => a.kind === "image");
+      } else if (artifactTab === "doc") {
+        list = list.filter(a => a.kind === "markdown" || a.kind === "pdf" || a.kind === "text");
+      }
+      if (artifactDirFilter) {
+        list = list.filter(a => (a.dir || "(根目录)") === artifactDirFilter);
+      }
+      if (artifactQuery) {
+        list = list.filter(a =>
+          a.name.toLowerCase().includes(artifactQuery) ||
+          a.rel_path.toLowerCase().includes(artifactQuery)
+        );
+      }
+      return list;
+    }
+
+    function renderArtifactView() {
+      const splitEl = document.getElementById("artifactSplit");
+      const galleryEl = document.getElementById("artifactGallery");
+      if (!splitEl || !galleryEl) return;
+      if (artifactViewMode === "gallery") {
+        splitEl.classList.add("hidden");
+        galleryEl.classList.remove("hidden");
+        renderArtifactGallery();
+      } else {
+        galleryEl.classList.add("hidden");
+        splitEl.classList.remove("hidden");
+        renderArtifactList();
+      }
+    }
+
+    function renderArtifactGallery() {
+      const galleryEl = document.getElementById("artifactGallery");
+      if (!galleryEl) return;
+      const prevScroll = galleryEl.scrollTop;
+      const items = getFilteredArtifacts();
+      if (!items.length) {
+        galleryEl.innerHTML = '<div class="empty">当前筛选条件下暂无产物</div>';
+        return;
+      }
+      const groups = new Map();
+      for (const a of items) {
+        const key = a.dir || "(根目录)";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(a);
+      }
+      galleryEl.innerHTML = Array.from(groups.entries()).map(([dir, arr]) => `
+        <div class="gallery-group">
+          <div class="gallery-group-title">
+            <span>${esc(dir)}</span>
+            <span>${arr.length} 项</span>
+          </div>
+          <div class="gallery-grid">
+            ${arr.map(a => `
+              <div class="gallery-card ${a.rel_path === selectedArtifactRel ? "active" : ""}" data-rel="${esc(a.rel_path)}" title="${esc(a.rel_path)}">
+                ${a.kind === "image"
+                  ? `<img class="gallery-thumb" loading="lazy" src="${esc(a.url)}?v=${a.mtime_ms}" alt="${esc(a.name)}" />`
+                  : `<div class="gallery-placeholder">${esc(kindLabel(a.kind, a.ext))}</div>`
+                }
+                <div class="gallery-meta">
+                  <div class="gallery-name">${esc(a.name)}</div>
+                  <div class="gallery-sub">${esc(formatBytes(a.size))} · ${esc(formatShortTime(a.mtime))}</div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("");
+      galleryEl.scrollTop = prevScroll;
+
+      for (const card of galleryEl.querySelectorAll(".gallery-card")) {
+        card.addEventListener("click", () => {
+          const rel = card.dataset.rel;
+          const art = cachedArtifacts.find(a => a.rel_path === rel);
+          if (!art) return;
+          selectedArtifactRel = rel;
+          if (art.kind === "image" || art.kind === "html") {
+            openLightbox(art);
+          } else {
+            artifactViewMode = "split";
+            const btn = document.getElementById("toggleViewModeBtn");
+            if (btn) { btn.textContent = "画廊视图"; btn.classList.remove("active"); }
+            renderArtifactView();
+            previewArtifact(art, true);
+          }
+        });
+      }
+    }
+
+    function openLightbox(art) {
+      if (!art) return;
+      closeLightbox();
+      lightboxOpen = true;
+      const items = getFilteredArtifacts().filter(a => a.kind === "image" || a.kind === "html");
+      let idx = items.findIndex(a => a.rel_path === art.rel_path);
+      if (idx < 0) { items.push(art); idx = items.length - 1; }
+      const cacheUrl = `${art.url}?t=${art.mtime_ms}`;
+      const el = document.createElement("div");
+      el.className = "lightbox";
+      el.id = "artifactLightbox";
+      el.innerHTML = `
+        <div class="lightbox-bar">
+          <div class="lightbox-path" title="${esc(art.abs_path)}">${esc(art.rel_path)} (${idx + 1}/${items.length})</div>
+          <div class="section-actions">
+            <button class="btn sm" id="lbPrevBtn" type="button">← 上一项</button>
+            <button class="btn sm" id="lbNextBtn" type="button">下一项 →</button>
+            <a class="btn sm" href="${esc(art.url)}" target="_blank" rel="noopener noreferrer">新标签打开</a>
+            <button class="btn sm" id="lbCloseBtn" type="button">关闭 (Esc)</button>
+          </div>
+        </div>
+        <div class="lightbox-body">
+          ${art.kind === "html"
+            ? `<iframe sandbox="allow-scripts allow-popups allow-modals" src="${esc(cacheUrl)}"></iframe>`
+            : `<img src="${esc(cacheUrl)}" alt="${esc(art.name)}" />`
+          }
+        </div>
+      `;
+      document.body.appendChild(el);
+      document.getElementById("lbCloseBtn").addEventListener("click", closeLightbox);
+      document.getElementById("lbPrevBtn").addEventListener("click", () => {
+        if (items.length > 1) openLightbox(items[(idx - 1 + items.length) % items.length]);
+      });
+      document.getElementById("lbNextBtn").addEventListener("click", () => {
+        if (items.length > 1) openLightbox(items[(idx + 1) % items.length]);
+      });
+      el.dataset.items = JSON.stringify(items.map(i => i.rel_path));
+      el.dataset.idx = String(idx);
+    }
+
+    function closeLightbox() {
+      const old = document.getElementById("artifactLightbox");
+      if (old) old.remove();
+      lightboxOpen = false;
+    }
+
+    function renderArtifactList() {
+      const listEl = document.getElementById("artifactList");
+      if (!listEl) return;
+      const prevScroll = listEl.scrollTop;
+      const items = getFilteredArtifacts();
+
+      if (!cachedArtifactsMeta.workdir_exists && cachedArtifactsMeta.workdir_exists === false) {
+        listEl.innerHTML = '<div class="empty">工作目录不存在或已移动</div>';
+        return;
+      }
+
+      if (!items.length) {
+        const hint = artifactTab === "featured" && cachedArtifacts.length > 0
+          ? "本次改动暂无 HTML/图片/PDF/MD；可切换「本次全部」或「浏览目录全部」查看"
+          : (artifactTab === "workdir" ? "没有匹配的文件" : "本次任务暂未检测到新产物，可点「浏览目录全部」查看已有文件");
+        listEl.innerHTML = `<div class="empty" style="padding:28px 12px">${esc(hint)}</div>`;
+        return;
+      }
+
+      // Auto-select first artifact if none selected yet
+      if (!selectedArtifactRel || !cachedArtifacts.some(a => a.rel_path === selectedArtifactRel)) {
+        const pick = items[0];
+        selectedArtifactRel = pick.rel_path;
+        selectedArtifactStamp = "";
+        previewArtifact(pick, false);
+      }
+
+      listEl.innerHTML = items.map(a => {
+        const isImg = a.kind === "image";
+        const iconHtml = isImg
+          ? `<img class="artifact-thumb" loading="lazy" src="${esc(a.url)}?v=${a.mtime_ms}" alt="" />`
+          : `<div class="artifact-icon ${esc(a.kind)}">${esc(kindLabel(a.kind, a.ext))}</div>`;
+        const sub = `${a.dir ? a.dir + " · " : ""}${formatBytes(a.size)} · ${formatShortTime(a.mtime)}`;
+        return `
+          <div class="artifact-row ${a.rel_path === selectedArtifactRel ? "active" : ""}" data-rel="${esc(a.rel_path)}" title="${esc(a.rel_path)}">
+            ${iconHtml}
+            <div class="artifact-info">
+              <div class="artifact-name">${esc(a.name)}</div>
+              <div class="artifact-sub">${esc(sub)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      listEl.scrollTop = prevScroll;
+
+      for (const row of listEl.querySelectorAll(".artifact-row")) {
+        row.addEventListener("click", () => {
+          const rel = row.dataset.rel;
+          const art = cachedArtifacts.find(a => a.rel_path === rel);
+          if (!art) return;
+          selectedArtifactRel = rel;
+          for (const el of listEl.querySelectorAll(".artifact-row")) {
+            el.classList.toggle("active", el.dataset.rel === rel);
+          }
+          previewArtifact(art, true);
+        });
+      }
+    }
+
+    async function previewArtifact(art, force = false) {
+      const pane = document.getElementById("previewPane");
+      if (!pane || !art) return;
+      const stamp = `${art.mtime_ms}:${art.size}:${previewMdMode}`;
+      if (!force && selectedArtifactStamp === stamp) return;
+      selectedArtifactStamp = stamp;
+
+      const cacheUrl = `${art.url}?t=${art.mtime_ms}`;
+      const isMd = art.kind === "markdown";
+      const isText = art.kind === "text" || isMd;
+
+      pane.innerHTML = `
+        <div class="preview-head">
+          <div class="preview-path" title="${esc(art.abs_path)}">${esc(art.rel_path)}</div>
+          <div class="section-actions">
+            <span class="pill">${esc(formatBytes(art.size))}</span>
+            ${(art.kind === "image" || art.kind === "html") ? `<button class="btn sm" id="pvFullscreenBtn" type="button">全屏查看</button>` : ""}
+            ${isMd ? `<button class="btn sm" id="pvMdToggleBtn" type="button">${previewMdMode === "render" ? "源码" : "渲染"}</button>` : ""}
+            <button class="btn sm" id="pvReloadBtn" type="button">刷新预览</button>
+            <button class="btn sm" id="pvCopyPathBtn" type="button">复制路径</button>
+            <span class="copy-hint" id="pvCopyHint"></span>
+            <a class="btn sm" href="${esc(art.url)}" target="_blank" rel="noopener noreferrer">新标签打开</a>
+          </div>
+        </div>
+        <div class="preview-stage" id="previewStage"></div>
+      `;
+
+      const fsBtn = document.getElementById("pvFullscreenBtn");
+      if (fsBtn) {
+        fsBtn.addEventListener("click", () => openLightbox(art));
+      }
+
+      document.getElementById("pvReloadBtn").addEventListener("click", () => {
+        selectedArtifactStamp = "";
+        previewArtifact(art, true);
+      });
+      document.getElementById("pvCopyPathBtn").addEventListener("click", () => {
+        copyText(art.abs_path, document.getElementById("pvCopyHint"));
+      });
+      if (isMd) {
+        document.getElementById("pvMdToggleBtn").addEventListener("click", () => {
+          previewMdMode = previewMdMode === "render" ? "raw" : "render";
+          previewArtifact(art, true);
+        });
+      }
+
+      const stage = document.getElementById("previewStage");
+
+      if (art.kind === "html") {
+        stage.innerHTML = `<iframe class="preview-iframe" sandbox="allow-scripts allow-popups allow-modals" src="${esc(cacheUrl)}"></iframe>`;
+        return;
+      }
+
+      if (art.kind === "pdf") {
+        stage.innerHTML = `<iframe class="preview-iframe" src="${esc(cacheUrl)}"></iframe>`;
+        return;
+      }
+
+      if (art.kind === "image") {
+        stage.innerHTML = `<div class="preview-image-wrap"><a href="${esc(art.url)}" target="_blank" rel="noopener noreferrer" title="点击新标签查看原图"><img src="${esc(cacheUrl)}" alt="${esc(art.name)}" /></a></div>`;
+        return;
+      }
+
+      if (art.kind === "video") {
+        stage.innerHTML = `<div class="preview-media-wrap"><video controls src="${esc(cacheUrl)}"></video></div>`;
+        return;
+      }
+
+      if (art.kind === "audio") {
+        stage.innerHTML = `<div class="preview-media-wrap"><audio controls src="${esc(cacheUrl)}"></audio></div>`;
+        return;
+      }
+
+      if (isText) {
+        stage.innerHTML = '<div class="empty">正在读取文件内容…</div>';
+        try {
+          const res = await fetch(`${art.text_url}&t=${art.mtime_ms}`, { cache: "no-store" });
+          if (!res.ok) {
+            stage.innerHTML = '<div class="empty">无法读取文件内容</div>';
+            return;
+          }
+          const data = await res.json();
+          if (selectedArtifactRel !== art.rel_path) return;
+          const truncNote = data.truncated ? '<div class="pill" style="margin:8px 14px 0;align-self:flex-start">文件较大，仅显示前 512 KB</div>' : "";
+          if (isMd && previewMdMode === "render") {
+            stage.innerHTML = `${truncNote}<div class="md-body">${renderMarkdownLite(data.content)}</div>`;
+          } else {
+            stage.innerHTML = `${truncNote}<pre class="preview-code">${esc(data.content)}</pre>`;
+          }
+        } catch {
+          stage.innerHTML = '<div class="empty">读取文件失败</div>';
+        }
+        return;
+      }
+
+      stage.innerHTML = `
+        <div class="empty">
+          暂不支持内嵌预览此文件类型（${esc(art.ext || "未知")}）<br/><br/>
+          <a class="btn" href="${esc(art.url)}" target="_blank" rel="noopener noreferrer">在新标签打开 / 下载</a>
+        </div>
+      `;
+    }
+
+    async function loadArtifacts(runId, forceRefresh = false) {
+      if (!runId) return;
+      const scope = artifactTab === "workdir" ? "all" : "run";
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/artifacts?scope=${scope}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (runId !== currentRunId) return;
+
+        cachedArtifacts = data.artifacts || [];
+        cachedCounts = data.counts || {};
+        cachedArtifactsMeta = data;
+        updateDirFilterOptions();
+
+        // Optional auto-follow latest HTML/image while running
+        const newestFeatured = cachedArtifacts.find(a => a.kind === "html" || a.kind === "image");
+        if (artifactAutoFollow && newestFeatured && newestFeatured.rel_path !== lastSeenTopFeaturedRel) {
+          lastSeenTopFeaturedRel = newestFeatured.rel_path;
+          selectedArtifactRel = newestFeatured.rel_path;
+          selectedArtifactStamp = "";
+        } else if (newestFeatured && !lastSeenTopFeaturedRel) {
+          lastSeenTopFeaturedRel = newestFeatured.rel_path;
+        }
+
+        renderArtifactTabs();
+        renderArtifactView();
+
+        // If currently selected artifact changed on disk, refresh preview smoothly
+        if (selectedArtifactRel) {
+          const currentArt = cachedArtifacts.find(a => a.rel_path === selectedArtifactRel);
+          if (currentArt) {
+            const newStamp = `${currentArt.mtime_ms}:${currentArt.size}:${previewMdMode}`;
+            if (forceRefresh || newStamp !== selectedArtifactStamp) {
+              previewArtifact(currentArt, forceRefresh);
+            }
+          }
+        }
+      } catch {
+        // Ignore transient network errors during poll
+      }
+    }
+
+    async function loadRuns(selectIfMissing = true) {
+      const res = await fetch("/api/runs", { cache: "no-store" });
+      const data = await res.json();
+      const runs = data.runs || [];
+
+      if (runs.length === 0) {
+        runListEl.innerHTML = '<div class="empty">暂无 Codex 任务记录</div>';
+        detailPaneEl.innerHTML = '<div class="empty">派发第一个 Codex 任务后，这里会实时显示产物与进展</div>';
+        lastRunsSignature = "empty";
+        return runs;
+      }
+
+      if (selectIfMissing && (!currentRunId || !runs.some(r => r.run_id === currentRunId))) {
+        currentRunId = runs[0].run_id;
+        updateUrl(currentRunId);
+      }
+
+      const sig = JSON.stringify(runs.map(r => [r.run_id, r.title, r.status, r.effort, r.started_at])) + "|" + currentRunId;
+      if (sig === lastRunsSignature) return runs;
+      lastRunsSignature = sig;
+
+      const prevScroll = runListEl.scrollTop;
+      runListEl.innerHTML = runs.map(r => `
+        <div class="run-item ${r.run_id === currentRunId ? "active" : ""}" data-id="${esc(r.run_id)}">
+          <div class="run-title">${esc(r.title || r.run_id)}</div>
+          <div class="run-meta-row">
+            <span class="badge ${statusClass(r.status)}"><span class="dot"></span>${esc(statusLabel(r.status))}</span>
+            <span class="pill">${esc(r.effort || "-")}</span>
+            <span>${esc(formatTime(r.started_at))}</span>
+          </div>
+        </div>
+      `).join("");
+      runListEl.scrollTop = prevScroll;
+
+      for (const el of runListEl.querySelectorAll(".run-item")) {
+        el.addEventListener("click", () => {
+          currentRunId = el.dataset.id;
+          updateUrl(currentRunId);
+          for (const item of runListEl.querySelectorAll(".run-item")) {
+            item.classList.toggle("active", item.dataset.id === currentRunId);
+          }
+          lastRunsSignature = "";
+          loadDetail(currentRunId, true);
+        });
+      }
+      return runs;
+    }
+
+    async function loadDetail(runId, isSwitch = false) {
+      if (!runId) return;
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { cache: "no-store" });
+      if (!res.ok) {
+        detailPaneEl.innerHTML = `<div class="empty">未找到任务：${esc(runId)}</div>`;
+        mountedRunId = "";
+        return;
+      }
+      const { meta, prompt, last_message, log, progress: serverProgress, stats } = await res.json();
+      if (runId !== currentRunId) return;
+
+      if (mountedRunId !== runId || isSwitch) {
+        mountRunShell();
+      }
+
+      const isRunning = meta.status === "running";
+      isCurrentRunning = isRunning;
+      currentMeta = meta || {};
+      cachedProgress = Array.isArray(serverProgress) ? serverProgress : null;
+      cachedStats = stats || {};
+      const parsedFallback = cachedProgress ? null : parseProgress(log);
+      const tokensUsed = (stats && stats.tokens_used) || (parsedFallback && parsedFallback.tokensUsed) || "";
+      const durationText = meta.duration_sec != null ? formatDuration(meta.duration_sec) : (isRunning ? "执行中..." : "-");
+
+      document.getElementById("hdrTitle").textContent = meta.title || meta.run_id;
+      const statusEl = document.getElementById("hdrStatus");
+      statusEl.className = `badge ${statusClass(meta.status)}`;
+      statusEl.innerHTML = `<span class="dot"></span>${esc(statusLabel(meta.status))}`;
+
+      const tokenHtml = tokensUsed ? `<span>Tokens：<code>${esc(tokensUsed)}</code></span>` : "";
+      const execHtml = stats && stats.exec_count ? `<span>命令：<code>${stats.exec_count} 次</code></span>` : "";
+      const logSizeHtml = stats && stats.log_bytes ? `<span>日志：<code>${esc(formatBytes(stats.log_bytes))}</code></span>` : "";
+      document.getElementById("hdrMeta").innerHTML = `
+        <span>模型：<code>${esc(meta.model || "-")}</code></span>
+        <span>思考：<code>${esc(meta.effort || "-")}</code></span>
+        <span>耗时：<code id="hdrElapsed">${esc(durationText)}</code></span>
+        <span id="hdrHeartbeat"></span>
+        ${logSizeHtml}
+        ${execHtml}
+        ${tokenHtml}
+        <span>退出码：<code>${meta.exit_code != null ? meta.exit_code : "-"}</code></span>
+        <span>目录：<code>${esc(meta.workdir || "-")}</code></span>
+      `;
+      updateLiveHeaderClock();
+      ensureElapsedTicker();
+
+      // Update Prompt (collapsed by default)
+      if (prompt !== lastPromptText || isSwitch) {
+        lastPromptText = prompt || "";
+        document.getElementById("promptLenPill").textContent = `${lastPromptText.length} 字`;
+        const oneLine = lastPromptText.replace(/\s+/g, " ").trim();
+        document.getElementById("promptPreview").textContent = oneLine.slice(0, 80) + (oneLine.length > 80 ? "…" : "");
+        document.getElementById("promptBody").textContent = lastPromptText || "(无)";
+      }
+
+      // Update Last Message only when changed
+      if ((last_message || "") !== lastMessageText || isSwitch) {
+        lastMessageText = last_message || "";
+        renderLastMessage(lastMessageText, isRunning);
+      }
+
+      // Update Progress/Log in place (NEVER resets scroll!)
+      lastRawLogText = log || "";
+      updateLogView(lastRawLogText, isRunning, isSwitch);
+
+      // Load/refresh artifacts on switch or every 2nd poll while running
+      if (isSwitch) {
+        artifactPollCounter = 0;
+        await loadArtifacts(runId, false);
+      } else if (isRunning) {
+        artifactPollCounter += 1;
+        if (artifactPollCounter % 2 === 0) {
+          await loadArtifacts(runId, false);
+        }
+      }
+
+      schedulePoll(isRunning);
+    }
+
+    function schedulePoll(isRunning) {
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      if (isRunning) {
+        pollTimer = setTimeout(async () => {
+          await loadRuns(false);
+          await loadDetail(currentRunId, false);
+        }, 1800);
+      }
+    }
+
+    refreshBtn.addEventListener("click", async () => {
+      lastRunsSignature = "";
+      await loadRuns(true);
+      await loadDetail(currentRunId, false);
+      await loadArtifacts(currentRunId, true);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (lightboxOpen) {
+        const lb = document.getElementById("artifactLightbox");
+        if (!lb) return;
+        if (e.key === "Escape") {
+          closeLightbox();
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          const list = JSON.parse(lb.dataset.items || "[]");
+          const idx = Number(lb.dataset.idx || "0");
+          if (list.length > 1) {
+            const nextIdx = e.key === "ArrowRight" ? (idx + 1) % list.length : (idx - 1 + list.length) % list.length;
+            const art = cachedArtifacts.find(a => a.rel_path === list[nextIdx]);
+            if (art) openLightbox(art);
+          }
+        }
+        return;
+      }
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const items = getFilteredArtifacts();
+        if (!items.length) return;
+        const idx = items.findIndex(a => a.rel_path === selectedArtifactRel);
+        const nextIdx = e.key === "ArrowDown" ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+        if (nextIdx !== idx) {
+          e.preventDefault();
+          const art = items[nextIdx];
+          selectedArtifactRel = art.rel_path;
+          renderArtifactList();
+          previewArtifact(art, true);
+        }
+      }
+    });
+
+    (async () => {
+      await loadRuns(true);
+      if (currentRunId) await loadDetail(currentRunId, true);
+    })();
+  </script>
+</body>
+</html>
